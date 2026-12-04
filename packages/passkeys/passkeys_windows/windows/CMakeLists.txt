@@ -28,10 +28,20 @@ target_link_libraries(${PLUGIN_NAME} PRIVATE
   crypt32
   bcrypt
   ole32
+  delayimp
 )
 
-# WebAuthn API is loaded dynamically from webauthn.dll at runtime
-# No static library linking required
+# webauthn.dll is delay-loaded so this plugin DLL does not force-resolve its
+# exports when the host app loads it at process startup. On Windows builds older
+# than 10 1903 (and some Server / LTSC SKUs) webauthn.dll is missing
+# WebAuthNIsUserVerifyingPlatformAuthenticatorAvailable and other API-v1 entry
+# points; with eager (load-time) linking the loader aborts the whole app with
+# "Entry Point Not Found" before Dart runs. Delay-loading defers resolution to
+# the first WebAuthN call, so the app launches everywhere and only an actual
+# passkey operation on an unsupported OS fails (catchably, as an SEH exception)
+# instead of taking the process down at startup. `delayimp` above provides the
+# delay-load helper runtime that /DELAYLOAD requires.
+target_link_options(${PLUGIN_NAME} PRIVATE "/DELAYLOAD:webauthn.dll")
 
 # List of absolute paths to libraries that should be bundled with the plugin
 set(passkeys_windows_bundled_libraries
