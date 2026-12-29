@@ -39,8 +39,14 @@ namespace passkeys_windows
     PasskeysApiImpl(flutter::PluginRegistrarWindows *registrar)
         : registrar_(registrar)
     {
-      // Get initial cancellation ID from Windows
-      WebAuthNGetCancellationId(&cancellation_id_);
+      // NOTE: do not call any WebAuthN* function here. This constructor runs at
+      // process startup via plugin registration, and webauthn.dll is delay-loaded
+      // (see CMakeLists.txt). The first WebAuthN call resolves the delay-loaded
+      // import; on Windows builds < 10 1903 the export is missing and that call
+      // takes the whole app down before Dart runs. The cancellation id is fetched
+      // lazily when an operation actually starts (StartOperation /
+      // CancelCurrentAuthenticatorOperation), which is user-initiated and gated.
+      cancellation_id_ = {};
 
       completion_message_ = RegisterWindowMessageW(
           L"Corbado.PasskeysWindows.WebAuthnCompletion");
@@ -255,6 +261,10 @@ namespace passkeys_windows
 
       auto reply =
           std::make_shared<std::function<void(ErrorOr<T>)>>(std::move(result));
+      // First WebAuthN call for this operation. Fetching the cancellation id here
+      // (rather than in the constructor) keeps startup free of any WebAuthN import
+      // so the app launches on Windows builds that lack the API-v1 exports.
+      WebAuthNGetCancellationId(&cancellation_id_);
       const GUID operation_id = cancellation_id_;
 
       const bool started = StartWorker(
